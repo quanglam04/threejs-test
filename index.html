@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Littlest Hà Nội — Nhà của Lam</title>
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:linear-gradient(#a8d4ee 0%,#cfe8f0 55%,#f3ecd9 100%);height:100%;font-family:Georgia,serif}
+  #ui{position:fixed;left:24px;bottom:22px;color:#2c4a52;pointer-events:none;user-select:none}
+  #ui h1{margin:0;font-size:22px;font-weight:normal;letter-spacing:1px}
+  #ui p{margin:4px 0 0;font-size:12px;opacity:.65}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>Littlest Hà Nội</h1>
+  <p>Kéo chuột để xoay · Lăn chuột để phóng to</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ================= SETUP =================
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xd6ecff,0xe6d3b0,.8));
+const sun=new THREE.DirectionalLight(0xfff3da,1.15);
+sun.position.set(16,22,12);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-16;sun.shadow.camera.right=16;
+sun.shadow.camera.top=16;sun.shadow.camera.bottom=-16;
+scene.add(sun);
+const fill=new THREE.DirectionalLight(0xb9d6f5,.28);
+fill.position.set(-12,8,-8);scene.add(fill);
+
+// ================= HELPERS =================
+const M=(c,r=.9,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function box(w,h,d,mat,x=0,y=0,z=0,parent=scene){
+  const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  b.position.set(x,y,z);b.castShadow=b.receiveShadow=true;parent.add(b);return b;
+}
+function cyl(rt,rb,h,seg,mat,x,y,z,parent=scene){
+  const c=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),mat);
+  c.position.set(x,y,z);c.castShadow=c.receiveShadow=true;parent.add(c);return c;
+}
+
+// Palette
+const WALL   = M(0xf7f3ea,.85);
+const TRIM   = M(0xe9e2cf,.85);
+const WHITEF = M(0xfbfaf6,.8);
+const ROOF   = M(0x64757f,.72);
+const ROOFD  = M(0x525f68,.72);   // ridge caps, darker
+const GLASSD = M(0x3f5563,.32,.35);
+const IRON   = M(0x26292d,.6,.35);
+const GATE_D = M(0x2b241c,.55,.3);
+const GOLD   = M(0xa8842f,.45,.6);
+const LEAF=M(0x4c7838,.95), LEAF2=M(0x699647,.95), LEAF3=M(0x3b6130,.95);
+const TRUNKM = M(0x6d4c30,1);
+const PINK=M(0xd96a9e,.9), PINK2=M(0xc4548c,.9);
+const TERRA  = M(0xb85c40,.95);
+const LANE   = M(0xcfc6b2,1);
+const CONC   = M(0xdad3c2,1);
+const SOIL   = M(0x74563a,1);
+const PLANTW = M(0xeeeae0,.9);
+const STONE  = M(0xb9b4a6,.95);
+
+// ================= FLOATING WORLD =================
+const world=new THREE.Group();scene.add(world);
+
+// --- Base block ---
+const base=new THREE.Group();world.add(base);
+box(17,2.4,13.6,SOIL,0,-1.2,0,base);
+box(17.04,.4,13.64,M(0x8d6c4a,1),0,-.55,0,base);
+box(17.04,.32,13.64,M(0x5c422a,1),0,-1.5,0,base);
+box(17.04,.26,13.64,M(0x483522,1),0,-2.2,0,base);
+box(17,.2,13.6,CONC,0,.1,0,base);
+box(17,.24,4.2,LANE,0,.11,4.5,base);                       // the lane
+for(let i=-8;i<=8;i+=2)box(.05,.245,4.2,M(0xb7ae99,1),i,.11,4.5,base);
+box(17,.25,.14,M(0xc4bba6,1),0,.12,2.35,base);             // curb
+// terracotta courtyard with tile grid
+box(12,.26,4.6,TERRA,-.5,.11,-.35,base);
+for(let i=0;i<=10;i++)box(.035,.27,4.6,M(0xa04e36,1),-6.5+i*1.2,.11,-.35,base);
+for(let j=0;j<=4;j++)box(12,.27,.035,M(0xa04e36,1),-.5,.11,-2.65+j*1.15,base);
+
+// ================= THE HOUSE (L rotated correctly) =================
+// From the gate looking in:
+//            ______
+//   cây   |            <- wing A (gable) runs FROM the gate INWARD (long in z)
+//         cổng            wing B lies ACROSS the back (long in x)
+const house=new THREE.Group();
+house.position.set(2.2,.2,-2.8);
+world.add(house);
+
+const FL=2.15;
+// ---------- WING A : gable wing, long axis front-to-back ----------
+const AX=0, AW=3.0, AD=5.0, AH=3*FL+.4;   // 6.85 tall
+const ACZ=.9;                                 // centre z -> front face 3.4, back -1.6
+box(AW,AH,AD,WALL,AX,AH/2,ACZ,house);
+[FL+.1,2*FL+.1].forEach(y=>box(AW+.14,.16,AD+.14,TRIM,AX,y,ACZ,house));
+box(AW+.2,.22,AD+.2,TRIM,AX,AH-.05,ACZ,house);
+// corner quoin strips
+[AX-AW/2,AX+AW/2].forEach(qx=>{
+  box(.16,AH,.16,TRIM,qx,AH/2,ACZ+AD/2,house);
+  box(.16,AH,.16,TRIM,qx,AH/2,ACZ-AD/2,house);
+});
+// gable triangle facing the gate (+z)
+(()=>{
+  const tri=new THREE.Shape();
+  tri.moveTo(-AW/2,0);tri.lineTo(AW/2,0);tri.lineTo(0,1.7);tri.closePath();
+  const g=new THREE.Mesh(new THREE.ExtrudeGeometry(tri,{depth:AD,bevelEnabled:false}),WALL);
+  g.position.set(AX,AH,ACZ+AD/2);g.rotation.y=Math.PI;g.castShadow=true;house.add(g);
+})();
+// gable roof: ridge runs along z, slopes to left/right, with tile courses
+(()=>{
+  const ang=Math.atan2(1.7,AW/2), L=Math.hypot(AW/2,1.7)+.45;
+  [[-1,ang],[1,-ang]].forEach(([side,a])=>{
+    const slab=box(L,.14,AD+.7,ROOF,0,0,0,house);
+    slab.rotation.z=a;slab.position.set(AX+side*AW/4,AH+.88,ACZ);
+    // tile course lines running down the slope
+    for(let k=1;k<6;k++){
+      const c=box(.05,.03,AD+.72,ROOFD,0,0,0,house);
+      c.rotation.z=a;
+      const u=-L/2+k*L/6;
+      c.position.set(AX+side*AW/4+Math.cos(a)*u*Math.sign(1), AH+.96+Math.sin(a)*u, ACZ);
+    }
+    // white eave board along the gable edge
+    const e=box(L,.1,.16,WHITEF,0,0,0,house);
+    e.rotation.z=a;e.position.set(AX+side*AW/4,AH+.8,ACZ+AD/2+.34);
+  });
+  // ridge cap + finials
+  cyl(.1,.1,AD+.7,8,ROOFD,AX,AH+1.72,ACZ,house).rotation.x=Math.PI/2;
+  cyl(.08,.08,.5,8,TRIM,AX,AH+1.95,ACZ+AD/2+.1,house);
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(.12,10,10),TRIM);
+  ball.position.set(AX,AH+2.22,ACZ+AD/2+.1);ball.castShadow=true;house.add(ball);
+  cyl(.07,.07,.35,8,TRIM,AX,AH+1.9,ACZ-AD/2-.05,house);
+})();
+// gutter + drainpipe on wing A right-front corner
+cyl(.05,.05,AH-.4,8,M(0xd8d2c2,.6),AX+AW/2+.1,AH/2-.1,ACZ+AD/2-.15,house);
+
+// ---------- WING B : rear wing, long axis left-right ----------
+const BCX=-3.6, BW=4.6, BD=3.0, BH=3*FL, BCZ=-1.55;  // front face z=-.05
+box(BW,BH,BD,WALL,BCX,BH/2,BCZ,house);
+[FL+.1,2*FL+.1].forEach(y=>box(BW+.14,.16,BD+.14,TRIM,BCX,y,BCZ,house));
+box(BW+.3,.24,BD+.3,TRIM,BCX,BH+.02,BCZ,house);
+box(.16,BH,.16,TRIM,BCX+BW/2,BH/2,BCZ+BD/2,house);
+box(.16,BH,.16,TRIM,BCX+BW/2,BH/2,BCZ-BD/2,house);
+// hip roof with front ornament gable + round vent
+(()=>{
+  const r=new THREE.Mesh(new THREE.CylinderGeometry(0,Math.SQRT2/2,1.3,4),ROOF);
+  r.scale.set(BW+.8,1,BD+.8);r.rotation.y=Math.PI/4;
+  r.position.set(BCX,BH+.66,BCZ);r.castShadow=true;house.add(r);
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(.13,10,10),ROOFD);
+  cap.position.set(BCX,BH+1.36,BCZ);cap.castShadow=true;house.add(cap);
+  cyl(.05,.09,.35,8,TRIM,BCX,BH+1.55,BCZ,house);
+  const tri=new THREE.Shape();
+  tri.moveTo(-.8,0);tri.lineTo(.8,0);tri.lineTo(0,.9);tri.closePath();
+  const g=new THREE.Mesh(new THREE.ExtrudeGeometry(tri,{depth:.2,bevelEnabled:false}),WALL);
+  g.position.set(BCX+1.2,BH+.02,BCZ+BD/2+.08);g.castShadow=true;house.add(g);
+  const gt=box(1.15,.08,.24,ROOFD,0,0,0,house);
+  gt.rotation.z=Math.atan2(.9,.8);gt.position.set(BCX+.78,BH+.5,BCZ+BD/2+.18);
+  const gt2=box(1.15,.08,.24,ROOFD,0,0,0,house);
+  gt2.rotation.z=-Math.atan2(.9,.8);gt2.position.set(BCX+1.62,BH+.5,BCZ+BD/2+.18);
+  const vent=new THREE.Mesh(new THREE.CircleGeometry(.2,16),GLASSD);
+  vent.position.set(BCX+1.2,BH+.36,BCZ+BD/2+.3);house.add(vent);
+})();
+// TV antenna on wing B roof
+(()=>{
+  const g=new THREE.Group();g.position.set(BCX-1.6,BH+1.0,BCZ-.5);house.add(g);
+  cyl(.02,.02,1.6,6,IRON,0,.8,0,g);
+  for(let i=0;i<3;i++)box(.7-i*.18,.02,.02,IRON,0,1.2+i*.2,0,g);
+})();
+
+// ---------- Window builders ----------
+function rectWindow(parent,x,y,z,w=.72,h=1.0,rotY=0){
+  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotY;parent.add(g);
+  box(w+.2,h+.2,.09,WHITEF,0,0,0,g);
+  box(w,h,.11,GLASSD,0,0,.01,g);
+  box(.05,h,.12,WHITEF,0,0,.02,g);
+  box(w,.05,.12,WHITEF,0,h*.18,.02,g);
+  box(w+.34,.09,.22,TRIM,0,-h/2-.14,.03,g);
+  // lintel moulding above
+  box(w+.3,.1,.14,TRIM,0,h/2+.17,.02,g);
+  return g;
+}
+function archWindow(parent,x,y,z,w=.66,h=.9,rotY=0){
+  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotY;parent.add(g);
+  box(w+.2,h+.2,.09,WHITEF,0,0,0,g);
+  box(w,h,.11,GLASSD,0,0,.01,g);
+  box(.045,h,.12,WHITEF,0,0,.02,g);
+  const af=new THREE.Mesh(new THREE.CylinderGeometry(w/2+.1,w/2+.1,.09,18,1,false,0,Math.PI),WHITEF);
+  af.rotation.z=Math.PI/2;af.rotation.y=Math.PI/2;
+  af.position.y=h/2+.1;af.castShadow=true;g.add(af);
+  const ag=new THREE.Mesh(new THREE.CylinderGeometry(w/2,w/2,.11,18,1,false,0,Math.PI),GLASSD);
+  ag.rotation.z=Math.PI/2;ag.rotation.y=Math.PI/2;
+  ag.position.set(0,h/2,.01);g.add(ag);
+  box(.12,.2,.1,TRIM,0,h/2+w/2+.12,.01,g);   // keystone
+  box(w+.34,.09,.22,TRIM,0,-h/2-.14,.03,g);
+  return g;
+}
+function balcony(parent,x,y,z,w=1.7,rotY=0){
+  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotY;parent.add(g);
+  box(w,.13,.62,WHITEF,0,0,.31,g);
+  box(w,.16,.1,TRIM,0,-.12,.06,g);
+  // corbels under the slab
+  box(.14,.2,.3,TRIM,-w/2+.2,-.16,.2,g);
+  box(.14,.2,.3,TRIM,w/2-.2,-.16,.2,g);
+  const n=Math.floor(w/.2);
+  for(let i=0;i<=n;i++){
+    cyl(.035,.05,.42,6,WHITEF,-w/2+.08+i*(w-.16)/n,.28,.56,g);
+  }
+  box(w,.09,.12,WHITEF,0,.52,.56,g);
+  // little potted plants on the balcony (like the photo)
+  for(let i=0;i<2;i++){
+    cyl(.09,.06,.14,8,TERRA,-w/4+i*w/2,.12,.4,g);
+    const p=new THREE.Mesh(new THREE.IcosahedronGeometry(.12,1),i?LEAF2:LEAF);
+    p.position.set(-w/4+i*w/2,.28,.4);p.castShadow=true;g.add(p);
+  }
+  return g;
+}
+
+// ---------- Openings, WING A ----------
+const AZF=ACZ+AD/2+.01;       // front face (toward gate)
+archWindow(house,AX,AH+.55,AZF,.6,.7);           // gable arched window
+rectWindow(house,AX,2*FL+1.1,AZF);
+rectWindow(house,AX,FL+1.1,AZF);
+// ground floor: door with awning, facing the gate
+(()=>{ // LARGE living-room door: dark wood + glass, fan-shaped glass canopy with iron scrolls
+  const g=new THREE.Group();g.position.set(AX-AW/2-.01,1.18,ACZ+.9);g.rotation.y=-Math.PI/2;house.add(g);
+  box(2.3,2.25,.1,TRIM,0,.02,0,g);                       // stone surround
+  box(2.1,2.05,.06,M(0x4a3423,.55),0,0,.03,g);           // wood frame
+  // four glass leaves with wood stiles
+  [-0.78,-0.26,0.26,0.78].forEach(dx=>{
+    box(.44,1.86,.05,GLASSD,dx,-.03,.05,g);
+    box(.44,.4,.06,M(0x4a3423,.55),dx,-.82,.055,g);      // lower wood panel
+  });
+  [-.52,0,.52].forEach(dx=>box(.06,1.95,.07,M(0x4a3423,.55),dx,-.02,.05,g));
+  box(2.1,.07,.08,M(0x4a3423,.55),0,.62,.05,g);          // transom bar
+  box(2.5,.12,.5,M(0xd9d2c0,.8),0,-1.18,.2,g);           // threshold step
+  // fan glass canopy (half-disc, transparent) like the photo
+  const canM=new THREE.MeshStandardMaterial({color:0xbfd9e2,roughness:.15,metalness:.25,transparent:true,opacity:.4,side:THREE.DoubleSide});
+  const can=new THREE.Mesh(new THREE.CircleGeometry(1.35,24,0,Math.PI),canM);
+  can.rotation.x=-Math.PI/2+.18;can.position.set(0,1.28,.12);g.add(can);
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(1.33,.03,6,28,Math.PI),IRON);
+  rim.rotation.x=-Math.PI/2+.18;rim.position.set(0,1.28,.12);g.add(rim);
+  // iron scroll ribs under the canopy
+  for(let k=0;k<5;k++){
+    const a=Math.PI/8+k*Math.PI/6;
+    const rib=box(1.3,.03,.03,IRON,0,0,0,g);
+    rib.position.set(Math.cos(a)*.65,1.27+Math.sin(.18)*Math.sin(a)*.6,.12+Math.sin(a)*.62);
+    rib.rotation.y=-a;rib.rotation.x=.18;
+    const curl=new THREE.Mesh(new THREE.TorusGeometry(.07,.018,6,12),IRON);
+    curl.rotation.x=Math.PI/2-.18;
+    curl.position.set(Math.cos(a)*1.22,1.24+Math.sin(a)*.1,.12+Math.sin(a)*1.16);g.add(curl);
+  }
+  // security camera above (photo 2)
+  box(.1,.08,.16,M(0xe8e8e8,.5),-.9,1.75,.08,g);
+})();
+// ground-floor window on the gable face (toward the gate)
+rectWindow(house,AX,1.35,AZF,.78,1.05);
+// WING A right side (facing +x, the fence side)
+archWindow(house,AX+AW/2+.01,2*FL+1.15,ACZ+1.1,.6,.85,Math.PI/2);
+archWindow(house,AX+AW/2+.01,FL+1.15,ACZ+1.1,.6,.85,Math.PI/2);
+rectWindow(house,AX+AW/2+.01,2*FL+1.15,ACZ-1.1,.6,.9,Math.PI/2);
+rectWindow(house,AX+AW/2+.01,FL+1.15,ACZ-1.1,.6,.9,Math.PI/2);
+// WING A left side (facing the courtyard, -x) — the inner face of the L
+balcony(house,AX-AW/2-.01,2*FL+.55,ACZ+1.3,1.5,-Math.PI/2);
+archWindow(house,AX-AW/2+.01,2*FL+1.35,ACZ+1.3,.7,.95,-Math.PI/2);
+rectWindow(house,AX-AW/2-.01,FL+1.1,ACZ+1.3,.65,.95,-Math.PI/2);
+rectWindow(house,AX-AW/2-.01,FL+1.1,ACZ-.6,.65,.95,-Math.PI/2);
+rectWindow(house,AX-AW/2-.01,2*FL+1.1,ACZ-.6,.65,.95,-Math.PI/2);
+// AC unit on wing A right wall
+(()=>{
+  const ac=box(.55,.4,.25,M(0xd9d6cc,.7),AX+AW/2+.16,FL+2.0,ACZ-1.6,house);
+  box(.5,.05,.05,IRON,AX+AW/2+.12,FL+1.77,ACZ-1.6,house);
+})();
+
+// ---------- Openings, WING B (front faces the courtyard, +z) ----------
+const BZF=BCZ+BD/2+.01;
+balcony(house,BCX-1.3,2*FL+.55,BZF,1.7);
+archWindow(house,BCX-1.3,2*FL+1.35,BZF,.8,1.0);
+balcony(house,BCX+1.3,FL+.55,BZF,1.6);
+archWindow(house,BCX+1.3,FL+1.3,BZF,.75,.95);
+rectWindow(house,BCX+1.3,2*FL+1.15,BZF);
+rectWindow(house,BCX-1.3,FL+1.15,BZF);
+// ground floor: main double door + tall window
+(()=>{
+  const g=new THREE.Group();g.position.set(BCX-1.0,1.15,BZF);house.add(g);
+  box(1.5,2.1,.1,TRIM,0,0,0,g);
+  box(.62,1.9,.12,GATE_D,-.34,-.04,.01,g);
+  box(.62,1.9,.12,GATE_D,.34,-.04,.01,g);
+  box(.06,1.9,.13,TRIM,0,-.04,.02,g);
+  [-.34,.34].forEach(dx=>{box(.42,.55,.13,M(0x3a3025,.6),dx,.45,.015,g);box(.42,.7,.13,M(0x3a3025,.6),dx,-.45,.015,g);});
+  const aw=box(1.9,.07,.6,ROOF,0,1.22,.26,g);aw.rotation.x=.22;
+})();
+rectWindow(house,BCX+1.3,1.2,BZF,.8,1.05);
+// WING B right side
+rectWindow(house,BCX-BW/2-.01,2*FL+1.15,BCZ,.7,.95,-Math.PI/2);
+rectWindow(house,BCX-BW/2-.01,FL+1.15,BCZ,.7,.95,-Math.PI/2);
+// electric meter box + service wire anchor on wing B corner
+box(.3,.4,.14,M(0xcfd4d6,.6),BCX-BW/2-.08,2.2,BCZ+.9,house);
+
+// ================= FLAG (leaning pole over the gate) =================
+const flagRig=new THREE.Group();
+flagRig.position.set(.85,4.2,.65);
+flagRig.rotation.x=.55;
+flagRig.rotation.z=-.12;
+world.add(flagRig);
+cyl(.03,.045,3.0,8,M(0xcfc9ba,.5,.4),0,1.5,0,flagRig);
+const flagGeo=new THREE.PlaneGeometry(.95,1.45,10,12);
+const flag=new THREE.Mesh(flagGeo,new THREE.MeshStandardMaterial({color:0xc9202c,roughness:.85,side:THREE.DoubleSide}));
+flag.position.set(0,2.15,0);flag.castShadow=true;flagRig.add(flag);
+function starMesh(r){
+  const s=new THREE.Shape();
+  for(let i=0;i<10;i++){const a=Math.PI/2+i*Math.PI/5,rad=i%2?r*.42:r;
+    i?s.lineTo(Math.cos(a)*rad,Math.sin(a)*rad):s.moveTo(Math.cos(a)*rad,Math.sin(a)*rad);}
+  s.closePath();
+  return new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:.012,bevelEnabled:false}),M(0xf5c518,.6));
+}
+const starF=starMesh(.17),starB=starMesh(.17);
+starF.position.set(0,2.15,.012);flagRig.add(starF);
+starB.position.set(0,2.15,-.024);flagRig.add(starB);
+
+// ================= FENCE + GATE =================
+const fence=new THREE.Group();world.add(fence);
+const FZ=1.9;
+function pillar(x,h=1.6){
+  box(.52,h,.52,WALL,x,h/2+.2,FZ,fence);
+  box(.62,.08,.62,TRIM,x,h/2+.05,FZ,fence);          // mid band
+  box(.66,.1,.66,TRIM,x,h+.28,FZ,fence);
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(0,.45,.3,4),TRIM);
+  cap.rotation.y=Math.PI/4;cap.position.set(x,h+.48,FZ);cap.castShadow=true;fence.add(cap);
+}
+pillar(-7.6);pillar(-5.0);pillar(-1.35,2.1);pillar(1.35,2.1);pillar(3.9);pillar(6.6);
+// lamp globes on the two gate pillars
+[-1.35,1.35].forEach(x=>{
+  const lamp=new THREE.Mesh(new THREE.SphereGeometry(.15,12,12),
+    new THREE.MeshStandardMaterial({color:0xfff2cc,emissive:0xffe9b0,emissiveIntensity:.55,roughness:.4}));
+  lamp.position.set(x,2.95,FZ);fence.add(lamp);
+  cyl(.06,.09,.12,8,IRON,x,2.78,FZ,fence);
+});
+function railing(x1,x2,grp,z){
+  grp=grp||fence; z=(z===undefined)?FZ:z;
+  const w=x2-x1,cx=(x1+x2)/2;
+  box(w,.55,.32,WALL,cx,.47,z,grp);
+  box(w,.07,.36,TRIM,cx,.77,z,grp);
+  for(let x=x1+.15;x<x2-.08;x+=.21){
+    box(.045,.85,.045,IRON,x,1.24,z,grp);
+    const tip=new THREE.Mesh(new THREE.ConeGeometry(.045,.12,6),IRON);
+    tip.position.set(x,1.72,z);tip.castShadow=true;grp.add(tip);
+  }
+  box(w,.055,.055,IRON,cx,1.6,z,grp);
+  box(w,.055,.055,IRON,cx,.95,z,grp);
+  // scroll circles row in the middle of the railing (ornate touch)
+  for(let x=x1+.35;x<x2-.25;x+=.63){
+    const t=new THREE.Mesh(new THREE.TorusGeometry(.09,.02,6,14),IRON);
+    t.position.set(x,1.28,z+.03);grp.add(t);
+  }
+}
+function pillarAt(x,z,h=1.6){
+  box(.52,h,.52,WALL,x,h/2+.2,z,fence);
+  box(.62,.08,.62,TRIM,x,h/2+.05,z,fence);
+  box(.66,.1,.66,TRIM,x,h+.28,z,fence);
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(0,.45,.3,4),TRIM);
+  cap.rotation.y=Math.PI/4;cap.position.set(x,h+.48,z);cap.castShadow=true;fence.add(cap);
+}
+railing(-7.34,-5.26);railing(-4.74,-1.61);railing(1.61,3.64);railing(4.16,6.34);
+// wrap the fence around the right boundary of the plot
+railing(6.86,7.64);
+pillarAt(7.9,1.9);
+const sideFence=new THREE.Group();sideFence.position.set(7.9,.0,0);sideFence.rotation.y=Math.PI/2;world.add(sideFence);
+railing(-1.64,.94,sideFence,0);      // world z  1.64 .. -0.94
+railing(1.46,3.24,sideFence,0);      // world z -1.46 .. -3.24
+pillarAt(7.9,-1.2);
+pillarAt(7.9,-3.5);
+
+// gate: dark leaves with gold filigree + red threshold step
+const gate=new THREE.Group();gate.position.set(0,.2,FZ);world.add(gate);
+box(2.6,.09,.9,M(0x9e4030,.9),0,.05,.1,gate);         // red step
+[-.62,.62].forEach(gx=>{
+  const leaf=new THREE.Group();leaf.position.x=gx;gate.add(leaf);
+  box(1.18,2.35,.07,GATE_D,0,1.28,0,leaf);
+  box(1.18,.09,.1,GOLD,0,2.5,0,leaf);
+  box(1.18,.07,.1,GOLD,0,.14,0,leaf);
+  box(.07,2.45,.1,GOLD,gx>0?-.555:.555,1.32,0,leaf);  // centre stile
+  for(let ry=0;ry<3;ry++)for(let rx=-1;rx<=1;rx++){
+    const t=new THREE.Mesh(new THREE.TorusGeometry(.125,.024,8,18),GOLD);
+    t.position.set(rx*.34,.55+ry*.72,.045);leaf.add(t);
+    const d=box(.02,.3,.02,GOLD,rx*.34,.55+ry*.72,.05,leaf);d.rotation.z=Math.PI/4;
+    const d2=box(.02,.3,.02,GOLD,rx*.34,.55+ry*.72,.05,leaf);d2.rotation.z=-Math.PI/4;
+  }
+  // spear points along the top
+  for(let x=-.5;x<=.5;x+=.2){
+    const tip=new THREE.Mesh(new THREE.ConeGeometry(.035,.14,6),GOLD);
+    tip.position.set(x,2.62,0);tip.castShadow=true;leaf.add(tip);
+  }
+});
+box(.28,.16,.03,M(0x1c3f6e,.6),-1.35,1.9,FZ+.28,world);   // blue house-number plaque
+box(.2,.12,.03,M(0xd8d2c2,.6),1.35,1.7,FZ+.28,world);      // doorbell/intercom
+
+// parked scooter inside the courtyard (image 1)
+(()=>{
+  const g=new THREE.Group();g.position.set(-2.6,.2,-.2);g.rotation.y=.5;world.add(g);
+  box(.8,.18,.28,M(0x274b72,.5,.3),0,.5,0,g);
+  box(.45,.1,.26,IRON,-.08,.63,0,g);
+  [.38,-.38].forEach(wx=>{
+    const wh=new THREE.Mesh(new THREE.TorusGeometry(.16,.055,8,14),IRON);
+    wh.rotation.y=Math.PI/2;wh.position.set(wx,.22,0);wh.castShadow=true;g.add(wh);
+  });
+  box(.04,.4,.04,IRON,.38,.5,0,g);
+  box(.04,.04,.4,IRON,.42,.74,0,g);
+  const mirror=cyl(.03,.03,.16,6,IRON,.42,.86,.1,g);
+})();
+
+// ================= GREENERY =================
+function pad(r,mat){
+  const p=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),mat);
+  p.scale.y=.5;p.castShadow=true;return p;
+}
+function ficus(scale=1){
+  const g=new THREE.Group();g.scale.setScalar(scale);
+  for(let k=0;k<3;k++){
+    const t=cyl(.035,.055,1.15,6,TRUNKM,(k-1)*.14,.55,(Math.random()-.5)*.1,g);
+    t.rotation.z=(k-1)*.28+(Math.random()-.5)*.15;
+  }
+  const mats=[LEAF,LEAF2,LEAF3];
+  for(let i=0;i<5;i++){
+    const p=pad(.34+Math.random()*.2,mats[i%3]);
+    p.position.set((Math.random()-.5)*1.0,1.1+i*.3,(Math.random()-.5)*.7);
+    g.add(p);
+  }
+  const top=pad(.3,LEAF2);top.position.set(0,2.55,0);g.add(top);
+  return g;
+}
+function whitePlanter(x,scale=1){
+  const g=new THREE.Group();g.position.set(x,.22,FZ+.62);world.add(g);
+  box(1.5*scale,.5,.85,PLANTW,0,.25,0,g);
+  box(1.56*scale,.09,.91,M(0xdcd6c8,.9),0,.53,0,g);
+  box(1.4*scale,.06,.75,SOIL,0,.56,0,g);
+  // moulding line on the planter face
+  box(1.3*scale,.05,.02,M(0xdcd6c8,.9),0,.3,.44,g);
+  const f=ficus(scale);f.position.y=.55;g.add(f);
+}
+whitePlanter(-6.4,.95);whitePlanter(-4.0);whitePlanter(2.6);whitePlanter(5.2,.9);
+// stone bench-planter with circular motif
+(()=>{
+  const g=new THREE.Group();g.position.set(-.15,.22,3.5);world.add(g);
+  box(1.7,.16,1.0,STONE,0,.6,0,g);
+  cyl(.42,.42,.04,24,M(0xa9a294,.9),0,.7,0,g);
+  cyl(.3,.3,.05,24,M(0x968f80,.9),0,.71,0,g);
+  cyl(.12,.12,.06,16,M(0x7f7869,.9),0,.72,0,g);
+  [[-.7,.35],[.7,.35],[-.7,-.35],[.7,-.35]].forEach(([lx,lz])=>box(.14,.5,.14,M(0x8f425c,.9),lx,.27,lz,g));
+})();
+// terracotta trough bonsai on stand
+(()=>{
+  const g=new THREE.Group();g.position.set(1.5,.22,3.45);world.add(g);
+  box(1.15,.4,.6,TERRA,0,.75,0,g);
+  [[-.45,.2],[.45,.2],[-.45,-.2],[.45,-.2]].forEach(([lx,lz])=>box(.1,.55,.1,TERRA,lx,.28,lz,g));
+  const f=ficus(.8);f.position.y=.95;g.add(f);
+})();
+
+// BIG climbing tree — "bên này sẽ là cây": left of the gate, hugging wing A
+const bigTree=new THREE.Group();bigTree.position.set(-1.9,.2,.8);world.add(bigTree);
+cyl(.1,.2,2.4,7,TRUNKM,0,1.2,0,bigTree).rotation.z=.12;
+cyl(.06,.1,1.8,6,TRUNKM,.3,2.9,-.15,bigTree).rotation.z=.35;
+cyl(.05,.08,1.5,6,TRUNKM,-.25,2.7,.1,bigTree).rotation.z=-.3;
+for(let i=0;i<12;i++){
+  const p=pad(.5+Math.random()*.4,[LEAF,LEAF2,LEAF3][i%3]);
+  p.position.set((Math.random()-.5)*2.2,2.2+Math.random()*3.0,(Math.random()-.5)*1.6-.2);
+  bigTree.add(p);
+}
+// vine pads crawling up wing A's front wall
+for(let i=0;i<6;i++){
+  const p=pad(.26+Math.random()*.18,LEAF3);
+  p.position.set(.3+(Math.random()-.5)*.8,3.6+i*.45,-.3);
+  bigTree.add(p);
+}
+// courtyard pots along wing B (small orchids/shrubs)
+for(let i=0;i<4;i++){
+  const px=-3.4+i*1.1;
+  cyl(.14,.1,.24,8,i%2?TERRA:M(0x5d6167,.9),px,.34,-2.3,world);
+  const p=pad(.17+Math.random()*.1,[LEAF,LEAF2,PINK][i%3]);
+  p.position.set(px,.55,-2.3);world.add(p);
+}
+
+// bougainvillea far left
+const boug=new THREE.Group();boug.position.set(-8.0,.2,1.0);world.add(boug);
+cyl(.07,.12,1.7,7,TRUNKM,0,.85,0,boug).rotation.z=.2;
+for(let i=0;i<8;i++){
+  const p=pad(.3+Math.random()*.28,i%2?PINK:PINK2);
+  p.position.set((Math.random()-.5)*1.5,1.4+Math.random()*2.2,(Math.random()-.5)*1.2);
+  boug.add(p);
+}
+for(let i=0;i<3;i++){
+  const p=pad(.28,LEAF);
+  p.position.set((Math.random()-.5)*1.4,1.2+Math.random()*1.6,(Math.random()-.5)*1);
+  boug.add(p);
+}
+// ===== BONSAI GARDEN in the left yard (photo: sculpted ficus in urns & pedestals) =====
+function urnBonsai(x,z,sc=1,pedestal=false){
+  const g=new THREE.Group();g.position.set(x,.2,z);world.add(g);
+  let baseY=0;
+  if(pedestal){ box(.5*sc,.7,.5*sc,TERRA,0,.35,0,g); box(.6*sc,.08,.6*sc,TERRA,0,.74,0,g); baseY=.78; }
+  cyl(.42*sc,.28*sc,.42,14,M(0x4d5157,.85),0,baseY+.21,0,g);           // dark round urn
+  cyl(.47*sc,.47*sc,.06,14,M(0x3f4348,.85),0,baseY+.44,0,g);           // urn lip
+  const f=ficus(.95*sc);f.position.y=baseY+.4;g.add(f);
+  return g;
+}
+urnBonsai(-6.1,-1.5,1.15);          // big one, wide crown
+urnBonsai(-4.9,.35,.9,true);        // on terracotta pedestal
+urnBonsai(-6.5,.85,.8,true);
+urnBonsai(-3.1,-1.3,1.0);
+urnBonsai(-.9,-1.6,.8,true);
+
+// ===== STONE TABLE SET near the big tree =====
+(()=>{
+  const g=new THREE.Group();g.position.set(-3.8,.2,.75);world.add(g);
+  cyl(.16,.2,.5,10,STONE,0,.25,0,g);                     // pedestal
+  cyl(.62,.62,.08,20,M(0xc9c3b3,.85),0,.55,0,g);         // round table top
+  cyl(.55,.55,.02,20,M(0xb5ae9c,.85),0,.6,0,g);          // inner ring
+  // tea tray + cups (photo 1)
+  box(.24,.04,.16,M(0x6d4c30,.8),0,.63,0,g);
+  for(let i=0;i<3;i++)cyl(.025,.02,.04,8,M(0xf2efe6,.5),-.06+i*.06,.66,0,g);
+  // four round stone stools
+  [[.95,0],[-.95,0],[0,.95],[0,-.95]].forEach(([sx,sz])=>{
+    cyl(.11,.14,.3,10,STONE,sx,.15,sz,g);
+    cyl(.2,.2,.06,14,M(0xc9c3b3,.85),sx,.33,sz,g);
+  });
+})();
+
+// ===== FLOWER BED beside the table, along the fence (photo 1) =====
+function flowerBed(x,z,w,d,rot=0,n=8){
+  const g=new THREE.Group();g.position.set(x,.2,z);g.rotation.y=rot;world.add(g);
+  box(w,.22,d,M(0xcac2ae,.9),0,.11,0,g);                 // low kerb
+  box(w-.14,.1,d-.14,SOIL,0,.22,0,g);
+  for(let i=0;i<n;i++){
+    const mat=[PINK,PINK2,M(0xe5e0d0,.9),LEAF2,M(0xd9903f,.9)][i%5];
+    const f=pad(.1+Math.random()*.09,mat);
+    f.position.set((Math.random()-.5)*(w-.4),.3+Math.random()*.1,(Math.random()-.5)*(d-.35));
+    g.add(f);
+  }
+  return g;
+}
+flowerBed(-5.3,1.35,1.9,.75,0,10);        // by the fence, next to the stone table
+
+// ===== small flower patch in the 90° inner corner of the L =====
+flowerBed(.25,-2.4,1.0,.8,0,7);
+
+// ===== grass + flowers along the base of the horizontal wing (seen from the gate) =====
+(()=>{
+  const g=new THREE.Group();g.position.set(0,.2,0);world.add(g);
+  box(4.6,.16,.6,M(0x5e8a44,.95),-3.5,.1,-2.55,g);       // grass strip
+  for(let i=0;i<14;i++){
+    const x=-5.6+Math.random()*4.2;
+    const mat=[LEAF2,LEAF,PINK,M(0xe5e0d0,.9),M(0xd9903f,.9)][i%5];
+    const f=pad(.08+Math.random()*.1,mat);
+    f.position.set(x,.24+Math.random()*.08,-2.55+(Math.random()-.5)*.4);
+    g.add(f);
+  }
+  // a few taller grass tufts
+  for(let i=0;i<6;i++){
+    const t=new THREE.Mesh(new THREE.ConeGeometry(.05,.3,5),LEAF3);
+    t.position.set(-5.4+i*.8,.32,-2.5);t.castShadow=true;g.add(t);
+  }
+})();
+
+// pink roses right of the fence
+const rose=new THREE.Group();rose.position.set(6.9,.2,2.5);world.add(rose);
+for(let i=0;i<6;i++){
+  const p=pad(.2+Math.random()*.18,i%2?PINK:LEAF2);
+  p.position.set((Math.random()-.5)*.9,.45+Math.random()*1.4,(Math.random()-.5)*.6);
+  rose.add(p);
+}
+// palm behind-left
+const palm=new THREE.Group();palm.position.set(-7.9,.2,-1.4);world.add(palm);
+cyl(.09,.15,4.6,7,M(0x9c8666,1),0,2.3,0,palm).rotation.z=.06;
+for(let i=0;i<8;i++){
+  const fr=box(1.6,.045,.34,LEAF2,0,0,0,palm);
+  fr.position.set(Math.cos(i*Math.PI/4)*.75,4.55,Math.sin(i*Math.PI/4)*.75);
+  fr.rotation.y=i*Math.PI/4;fr.rotation.z=-.5;
+}
+
+// ================= NEIGHBOURHOOD =================
+box(2.6,3.4,2.4,M(0x9d6647,1),-6.9,1.9,-4.6,world);
+// brick coursing lines
+for(let j=0;j<8;j++)box(2.62,.03,2.42,M(0x8a5236,1),-6.9,.55+j*.42,-4.6,world);
+box(.62,.72,.1,M(0x38291f,1),-6.9,2.7,-3.38,world);
+box(.62,.72,.1,M(0x38291f,1),-6.9,1.5,-3.38,world);
+box(2.7,.14,2.5,M(0x8a5236,1),-6.9,3.65,-4.6,world);
+// rebar sticking out of the unfinished roof
+for(let i=0;i<4;i++)cyl(.015,.015,.5,5,M(0x6e5745,.7),-7.7+i*.55,3.95,-4.6,world);
+box(2.0,1.5,1.5,M(0x2e2e30,.95),-6.2,.95,-2.4,world);
+cyl(.35,.35,1.0,10,M(0x4a5560,.6,.4),-6.2,1.85,-2.4,world).rotation.z=Math.PI/2;
+
+// red gable house down the lane
+(()=>{
+  const g=new THREE.Group();g.position.set(7.0,.2,-5.5);world.add(g);
+  box(2.8,4.4,2.4,M(0xf0e6cf,.9),0,2.2,0,g);
+  const tri=new THREE.Shape();
+  tri.moveTo(-1.5,0);tri.lineTo(1.5,0);tri.lineTo(0,1.3);tri.closePath();
+  const gb=new THREE.Mesh(new THREE.ExtrudeGeometry(tri,{depth:.18,bevelEnabled:false}),M(0xc8542f,.85));
+  gb.position.set(0,4.4,1.2);gb.castShadow=true;g.add(gb);
+  const L=Math.hypot(1.5,1.3)+.3;
+  const s1=box(L,.13,3.1,M(0xb8402e,.85),0,0,0,g);
+  s1.rotation.z=Math.atan2(1.3,1.5);s1.position.set(-.75,4.98,0);
+  const s2=box(L,.13,3.1,M(0xb8402e,.85),0,0,0,g);
+  s2.rotation.z=-Math.atan2(1.3,1.5);s2.position.set(.75,4.98,0);
+  rectWindow(g,-.65,3.3,1.22,.5,.75);rectWindow(g,.65,3.3,1.22,.5,.75);
+  rectWindow(g,-.65,1.6,1.22,.5,.75);rectWindow(g,.65,1.6,1.22,.5,.75);
+  const vent=new THREE.Mesh(new THREE.CircleGeometry(.2,14),M(0x7a3a20,.8));
+  vent.position.set(0,4.85,1.35);g.add(vent);
+})();
+// white house with red hip roof
+(()=>{
+  const g=new THREE.Group();g.position.set(4.2,.2,-6.0);world.add(g);
+  box(2.4,3.4,1.6,M(0xf4efe2,.9),0,1.7,0,g);
+  const r=new THREE.Mesh(new THREE.CylinderGeometry(0,Math.SQRT2/2,1.0,4),M(0xb8402e,.85));
+  r.scale.set(2.9,1,2.1);r.rotation.y=Math.PI/4;r.position.set(0,3.9,0);
+  r.castShadow=true;g.add(r);
+  rectWindow(g,0,2.6,.82,.6,.8);
+})();
+
+// ================= POWER LINES =================
+const poleM=M(0x5b5146,1);
+function utilityPole(x,z,h=6.8){
+  cyl(.06,.1,h,7,poleM,x,h/2+.2,z,world);
+  box(.9,.07,.07,poleM,x,h-.3,z,world);
+  box(.7,.07,.07,poleM,x,h-.8,z,world);
+}
+utilityPole(-8.0,5.9);utilityPole(8.0,5.7);
+// street lamp on the left pole
+(()=>{
+  const arm=box(.9,.05,.05,poleM,-7.6,6.3,5.9,world);
+  const head=box(.4,.1,.16,M(0x3d4348,.6),-7.2,6.26,5.9,world);
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.07,8,8),
+    new THREE.MeshStandardMaterial({color:0xfff6d8,emissive:0xffedb5,emissiveIntensity:.4}));
+  bulb.position.set(-7.2,6.18,5.9);world.add(bulb);
+})();
+function wire(a,b,sag,thick=.016){
+  const mid=a.clone().lerp(b,.5);mid.y-=sag;
+  const curve=new THREE.CatmullRomCurve3([a,mid,b]);
+  const w=new THREE.Mesh(new THREE.TubeGeometry(curve,24,thick,4),M(0x181818,.7));
+  world.add(w);
+}
+for(let i=0;i<4;i++)
+  wire(new THREE.Vector3(-8.35+i*.22,6.4-i*.28,5.9),new THREE.Vector3(7.7+i*.2,6.3-i*.24,5.7),.55+i*.1);
+wire(new THREE.Vector3(-8.0,6.3,5.9),new THREE.Vector3(6.5,7.6,-5.5),.4,.02);
+wire(new THREE.Vector3(-8.0,5.9,5.9),new THREE.Vector3(7.0,7.0,-5.0),.5,.018);
+wire(new THREE.Vector3(-7.6,6.6,5.9),new THREE.Vector3(5.5,7.9,-6.0),.35,.02);
+wire(new THREE.Vector3(8.0,6.1,5.7),new THREE.Vector3(2.2,6.8,0),.35);   // drop to wing A
+wire(new THREE.Vector3(-8.0,6.0,5.9),new THREE.Vector3(-3.8,6.3,-3.3),.3);     // drop to wing B meter
+
+// ================= MOTORBIKE + RIDER =================
+const bike=new THREE.Group();world.add(bike);
+(()=>{
+  box(.85,.2,.3,M(0x872331,.5,.3),0,.55,0,bike);
+  box(.5,.12,.28,IRON,-.1,.7,0,bike);
+  [.42,-.42].forEach(wx=>{
+    const wh=new THREE.Mesh(new THREE.TorusGeometry(.19,.065,8,16),IRON);
+    wh.rotation.y=Math.PI/2;wh.position.set(wx,.26,0);wh.castShadow=true;bike.add(wh);
+  });
+  box(.05,.5,.05,IRON,.42,.58,0,bike);
+  box(.05,.05,.44,IRON,.46,.88,0,bike);
+  box(.3,.5,.3,M(0xb6afa2,.9),-.05,1.05,0,bike);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.14,10,10),M(0xd9b48a,.9));
+  head.position.set(-.02,1.44,0);head.castShadow=true;bike.add(head);
+  const hat=new THREE.Mesh(new THREE.SphereGeometry(.165,10,10,0,Math.PI*2,0,Math.PI/2),M(0xd3c69c,.85));
+  hat.position.set(-.02,1.45,0);bike.add(hat);
+  cyl(.2,.2,.02,12,M(0xd3c69c,.85),-.02,1.46,0,bike);
+  box(.13,.38,.13,M(0x49525c,.9),-.1,.6,.15,bike);
+  box(.13,.38,.13,M(0x49525c,.9),-.1,.6,-.15,bike);
+})();
+
+// ================= BIRDS + LEAVES =================
+const birds=[];
+for(let i=0;i<3;i++){
+  const b=new THREE.Group();
+  const w1=box(.28,.03,.09,M(0x333333,.8),-.14,0,0,b);
+  const w2=box(.28,.03,.09,M(0x333333,.8),.14,0,0,b);
+  b.userData={w1,w2,phase:i*2.1,r:5.5+i*1.1,h:8.4+i*.5,sp:.38+i*.09};
+  world.add(b);birds.push(b);
+}
+const leaves=[];
+for(let i=0;i<20;i++){
+  const l=box(.08,.02,.11,i%3?LEAF2:PINK,0,0,0,world);
+  l.userData={x:(Math.random()-.5)*14,z:(Math.random()-.5)*10,y:Math.random()*8,s:.3+Math.random()*.5,ph:Math.random()*6};
+  leaves.push(l);
+}
+
+// ================= CAMERA + ORBIT (grab-style: drag left -> scene turns right) =================
+let theta=.55,phi=1.15,radius=25,targetTheta=theta,targetRadius=radius;
+const lookAt=new THREE.Vector3(0,2.7,-.4);
+function updateCam(){
+  camera.position.set(
+    radius*Math.sin(phi)*Math.sin(theta),
+    radius*Math.cos(phi)+2.6,
+    radius*Math.sin(phi)*Math.cos(theta));
+  camera.lookAt(lookAt);
+}
+let dragging=false,lx=0,ly=0;
+addEventListener('pointerdown',e=>{dragging=true;lx=e.clientX;ly=e.clientY});
+addEventListener('pointerup',()=>dragging=false);
+addEventListener('pointermove',e=>{
+  if(!dragging)return;
+  targetTheta-=(e.clientX-lx)*.006;
+  phi=Math.min(2.75,Math.max(.12,phi-(e.clientY-ly)*.004));
+  lx=e.clientX;ly=e.clientY;
+});
+addEventListener('wheel',e=>{targetRadius=Math.min(44,Math.max(4,targetRadius+e.deltaY*.02))},{passive:true});
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+// ================= ANIMATE =================
+const flagPos=flagGeo.attributes.position;
+const flagBase=flagPos.array.slice();
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const t=clock.getElapsedTime();
+
+  world.position.y=Math.sin(t*.7)*.16;
+  world.rotation.z=Math.sin(t*.5)*.011;
+  world.rotation.x=Math.cos(t*.42)*.009;
+
+  if(!dragging)targetTheta+=.0011;
+  theta+=(targetTheta-theta)*.08;
+  radius+=(targetRadius-radius)*.08;
+  updateCam();
+
+  for(let i=0;i<flagPos.count;i++){
+    const yy=flagBase[i*3+1];
+    const drift=(0.725-yy);
+    flagPos.array[i*3+2]=Math.sin(yy*5+t*3.4)*.05*drift+Math.sin(t*1.7)*.03*drift;
+  }
+  flagPos.needsUpdate=true;
+  flagGeo.computeVertexNormals();
+
+  const bx=((t*2.1)%22)-11;
+  bike.position.set(bx,.2,4.7);
+  bike.rotation.z=Math.sin(t*8)*.014;
+  bike.visible=bx>-8.4&&bx<8.4;
+
+  birds.forEach(b=>{
+    const u=b.userData,a=t*u.sp+u.phase;
+    b.position.set(Math.cos(a)*u.r,u.h+Math.sin(t*2+u.phase)*.3,Math.sin(a)*u.r*.6);
+    b.rotation.y=-a+Math.PI/2;
+    const fl2=Math.sin(t*10+u.phase)*.6;
+    u.w1.rotation.z=fl2;u.w2.rotation.z=-fl2;
+  });
+
+  leaves.forEach(l=>{
+    const u=l.userData;
+    u.y-=u.s*.016;if(u.y<.25)u.y=8;
+    l.position.set(u.x+Math.sin(t+u.ph)*.6,u.y,u.z+Math.cos(t*.7+u.ph)*.4);
+    l.rotation.x=t*2+u.ph;l.rotation.y=t*1.4+u.ph;
+  });
+
+  renderer.render(scene,camera);
+}
+updateCam();
+animate();
+</script>
+</body>
+</html>
